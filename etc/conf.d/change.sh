@@ -30,16 +30,25 @@ FILES=(
   "run_shm_noexec.cfg"
 )
 
-OLD="status=audit"
+
+
+superOLD="status=audit"
+OLD="status=disabled"
 NEW="status=enabled"
 
 for fname in "${FILES[@]}"; do
   f="${LOCAL_DIR}/${fname}"
 
   if [ -f "$f" ]; then
-    # Thay đúng dòng status=audit thành status=enabled
-    sed -i "s/^${OLD}$/${NEW}/" "$f"
-    echo "Updated: $f"
+    if grep -q "^${superOLD}$" "$f"; then
+      sed -i "s/^${superOLD}$/${NEW}/" "$f"
+      echo "Updated (audit -> enabled): $f"
+    elif grep -q "^${OLD}$" "$f"; then
+      sed -i "s/^${OLD}$/${NEW}/" "$f"
+      echo "Updated (disabled -> enabled): $f"
+    else
+      echo "No matching status in: $f"
+    fi
   else
     echo "File not found: $f" >&2
   fi
