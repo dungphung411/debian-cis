@@ -6,7 +6,7 @@
 #
 
 #
-# Ensure only authorized users own audit log files (Automated)
+# Ensure only authorized groups are assigned ownership of audit log files (Automated)
 #
 
 set -e # One error, it's over
@@ -15,29 +15,35 @@ set -u # One variable unset, it's over
 # shellcheck disable=2034
 HARDENING_LEVEL=3
 # shellcheck disable=2034
-DESCRIPTION="audit log files should be owned by the correct user"
-
+DESCRIPTION="Ensure 'root' or 'adm' groups are assigned ownership of audit log files"
 AUDITD_CONF_FILE="/etc/audit/auditd.conf"
-AUDIT_LOG_USER=""
+AUDIT_LOG_GROUP=""
 
 # This function will be called if the script status is on enabled / audit mode
 audit() {
+    AUDIT_LOG_GROUP_VALID=0
     AUDIT_INVALID_LOGS=""
 
     does_file_exist "$AUDITD_CONF_FILE"
     if [ "$FNRET" -eq 0 ]; then
         local log_file
-        log_file=$($SUDO_CMD grep -E "^\s*log_file" "$AUDITD_CONF_FILE" | awk -F '=' '{print $2}' | xargs)
+        log_file=$($SUDO_CMD grep -E "^\s*log_file" "$AUDITD_CONF_FILE" | awk -F "=" '{print $2}')
+        log_group=$($SUDO_CMD grep -E "^\s*log_group" "$AUDITD_CONF_FILE" | awk -F "=" '{print $2}')
         # look for all files in the directory
-        AUDIT_INVALID_LOGS=$(find "$(dirname "$log_file")" -type f ! -user "$AUDIT_LOG_USER" -exec stat -Lc "%n" {} +)
+        AUDIT_INVALID_LOGS=$(find "$(dirname "$log_file")" -type f ! -group "$AUDIT_LOG_GROUP" -a ! -group root -exec stat -Lc "%n %G" {} +)
 
         if [ -n "$AUDIT_INVALID_LOGS" ]; then
-            crit "Some audit logs are not owned by $AUDIT_LOG_USER"
+            crit "Some audit logs are not owned by group $AUDIT_LOG_GROUP nor root"
             for file in $AUDIT_INVALID_LOGS; do
-                file_user=$(stat -c "%U" "$file")
-                info "$file is owned by $file_user"
+                info "$file"
             done
         fi
+
+        if [[ "$log_group" != "$AUDIT_LOG_GROUP" ]]; then
+            crit "'log_group' is '$log_group' instead of '$AUDIT_LOG_GROUP' in $AUDITD_CONF_FILE"
+            AUDIT_LOG_GROUP_VALID=1
+        fi
+
     else
         info "$AUDITD_CONF_FILE does not exist"
     fi
@@ -45,13 +51,17 @@ audit() {
 
 # This function will be called if the script status is on enabled mode
 apply() {
+    if [ "$AUDIT_LOG_GROUP_VALID" -eq 1 ]; then
+        info "changing log_group to $AUDIT_LOG_GROUP in $AUDITD_CONF_FILE"
+        sed -Ei "/\s*log_group/s/=.*$/=$AUDIT_LOG_GROUP/" "$AUDITD_CONF_FILE"
+    fi
+
     if [ -n "$AUDIT_INVALID_LOGS" ]; then
-
         for file in $AUDIT_INVALID_LOGS; do
-            info "Change owner to '$AUDIT_LOG_USER' for '$file'"
-            chown "$AUDIT_LOG_USER" "$file"
+            file_path=$(awk '{print $1}' <<<"$file")
+            info "Change group to '$AUDIT_LOG_GROUP' for '$file_path'"
+            chgrp "$AUDIT_LOG_GROUP" "$file_path"
         done
-
     fi
 }
 
@@ -64,7 +74,10 @@ create_config() {
     cat <<EOF
 # shellcheck disable=2034
 status=audit
-AUDIT_LOG_USER='root'
+# put here the group name that maybe allowed to own audit log files
+# this is the one found under the "log_group" directive in /etc/audit/auditd.conf
+# the 'root' group is allowed in addition to this one
+AUDIT_LOG_GROUP='adm'
 EOF
 }
 

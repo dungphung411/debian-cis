@@ -6,7 +6,7 @@
 #
 
 #
-# Ensure the audit log directory mode is configured (Automated)
+# Ensure audit log files mode is configured (Automated)
 #
 
 set -e # One error, it's over
@@ -15,31 +15,25 @@ set -u # One variable unset, it's over
 # shellcheck disable=2034
 HARDENING_LEVEL=3
 # shellcheck disable=2034
-DESCRIPTION="Ensure the audit log directory mode is configured"
-
+DESCRIPTION="audit log files have mode 0640 or less permissive"
 AUDITD_CONF_FILE="/etc/audit/auditd.conf"
-AUDIT_LOG_DIR_EXPECTED_PERM=""
 
 # This function will be called if the script status is on enabled / audit mode
 audit() {
-    AUDIT_LOG_DIR_PERMS=0
+    AUDIT_INVALID_LOGS=""
 
     does_file_exist "$AUDITD_CONF_FILE"
     if [ "$FNRET" -eq 0 ]; then
+        local log_file
+        log_file=$($SUDO_CMD grep -E "^\s*log_file" "$AUDITD_CONF_FILE" | awk -F "=" '{print $2}')
+        # look for all files in the directory
+        AUDIT_INVALID_LOGS=$($SUDO_CMD find "$(dirname "$log_file")" -type f -perm /0137)
 
-        AUDIT_LOG_DIRECTORY="$(dirname "$($SUDO_CMD grep -E "^\s*log_file" "$AUDITD_CONF_FILE" | awk -F '=' '{print $2}' | xargs)")"
-        local log_dir_perms
-        log_dir_perms=$(stat -Lc %a "$AUDIT_LOG_DIRECTORY")
-
-        # 0750 will be output as 750 by stat
-        # we add the missing 0 ourselves for easier comparison
-        if [ "$(echo -n "$log_dir_perms" | wc -m)" -lt 4 ]; then
-            log_dir_perms="0$log_dir_perms"
-        fi
-
-        if [ "$log_dir_perms" != "$AUDIT_LOG_DIR_EXPECTED_PERM" ]; then
-            crit "audit log directory '$AUDIT_LOG_DIRECTORY' permissions are '$log_dir_perms' instead of '$AUDIT_LOG_DIR_EXPECTED_PERM'"
-            AUDIT_LOG_DIR_PERMS=1
+        if [ -n "$AUDIT_INVALID_LOGS" ]; then
+            crit "Some audit logs have not perms 0640 or less"
+            for file in $AUDIT_INVALID_LOGS; do
+                info "$file"
+            done
         fi
 
     else
@@ -49,10 +43,10 @@ audit() {
 
 # This function will be called if the script status is on enabled mode
 apply() {
-    if [ "$AUDIT_LOG_DIR_PERMS" -eq 1 ]; then
-        info "changing permission to on '$AUDIT_LOG_DIR_EXPECTED_PERM' '$AUDIT_LOG_DIRECTORY'"
-        chmod "$AUDIT_LOG_DIR_EXPECTED_PERM" "$AUDIT_LOG_DIRECTORY"
-    fi
+    for file in $AUDIT_INVALID_LOGS; do
+        info "Change mode to 0640 for '$file'"
+        chmod 0640 "$file"
+    done
 }
 
 # This function will check config parameters required
@@ -64,9 +58,10 @@ create_config() {
     cat <<EOF
 # shellcheck disable=2034
 status=audit
-# the expected permission for the directory owning the "log_file" directive in /etc/audit/auditd.conf
-# default is 0750, but can be less permissive
-AUDIT_LOG_DIR_EXPECTED_PERM="0750"
+# put here the group name that maybe allowed to own audi log files
+# this is the one found under the "log_group" directive in /etc/audit/auditd.conf
+# the 'root' group is allowed in addition to this one
+AUDIT_LOG_GROUP='adm'
 EOF
 }
 
