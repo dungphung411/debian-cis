@@ -6,16 +6,16 @@
 #
 
 #
-# Ensure SSH root login is disabled (Scored)
+# Disable SSH root login
 #
 
 set -e # One error, it's over
 set -u # One variable unset, it's over
 
 # shellcheck disable=2034
-HARDENING_LEVEL=3
+HARDENING_LEVEL=2
 # shellcheck disable=2034
-DESCRIPTION="Disable SSH Root Login."
+DESCRIPTION="Disable SSH root login."
 
 PACKAGE='openssh-server'
 OPTIONS=''
@@ -81,7 +81,6 @@ create_config() {
     cat <<EOF
 # shellcheck disable=2034
 status=audit
-# Put here the root login boolean for ssh
 OPTIONS='PermitRootLogin=no'
 EOF
 }

@@ -13,7 +13,7 @@ set -e # One error, it's over
 set -u # One variable unset, it's over
 
 # shellcheck disable=2034
-HARDENING_LEVEL=3
+HARDENING_LEVEL=2
 # shellcheck disable=2034
 DESCRIPTION="Set Idle Timeout Interval for user login."
 
@@ -76,9 +76,8 @@ apply() {
 create_config() {
     cat <<EOF
 status=audit
-# In seconds, value of ClientAliveInterval, ClientAliveCountMax bedoing set to 0
-# Settles sshd idle timeout
-OPTIONS="ClientAliveInterval=300 ClientAliveCountMax=0"
+# Probe after 300 seconds and disconnect unresponsive clients after three probes.
+OPTIONS="ClientAliveInterval=300 ClientAliveCountMax=3"
 EOF
 }
 
